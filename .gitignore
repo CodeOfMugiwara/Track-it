@@ -1,0 +1,14 @@
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
+node_modules/
+dist/
+test-results/
+screenshots/
+.playwright/
+.env*
+!.env.example
+.env.local
+.freebuff
+supabase/.temp/

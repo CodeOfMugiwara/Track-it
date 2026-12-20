@@ -1,0 +1,90 @@
+{
+  "id": "./",
+  "name": "Track-IT — 90-Day Calisthenics Tracker",
+  "short_name": "Track-IT",
+  "description": "A private, offline-first 90-day home calisthenics, walk, cardio and check-in tracker.",
+  "lang": "en-IN",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#f3f6f2",
+  "theme_color": "#176b3a",
+  "categories": ["health", "fitness", "lifestyle"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Start workout",
+      "short_name": "Workout",
+      "description": "Jump straight to today's workout session",
+      "url": "./?view=workout",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Log evening walk",
+      "short_name": "Walk",
+      "description": "Record today's evening walk or sleep",
+      "url": "./?action=log-walk",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "90-Day plan",
+      "short_name": "Plan",
+      "description": "View phases, ladders and running progression",
+      "url": "./?view=plan",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Progress & check-ins",
+      "short_name": "Progress",
+      "description": "Review workout history and 30-day check-ins",
+      "url": "./?view=progress",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

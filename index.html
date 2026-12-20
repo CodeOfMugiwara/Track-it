@@ -1,0 +1,1054 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#176b3a" id="themeColorMeta">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Track-IT is a private, offline-first 90-day home calisthenics, walk, cardio and check-in tracker.">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Track-IT">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <script>
+    /* Zero-flash theme initialization (auto | light | dark) */
+    (function() {
+      try {
+        var pref = localStorage.getItem('trackit.theme') || 'auto';
+        var resolved = pref === 'auto'
+          ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : pref;
+        document.documentElement.dataset.theme = resolved;
+        document.documentElement.dataset.themePref = pref;
+        var meta = document.getElementById('themeColorMeta');
+        if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0b110d' : '#176b3a');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./css/app.css" id="mainStylesheet">
+  <script>
+    (function() {
+      var link = document.getElementById('mainStylesheet');
+      async function purgeAndRecover() {
+        if (window.__trackit_recovered) return;
+        window.__trackit_recovered = true;
+        try {
+          if ('caches' in window) {
+            var keys = await caches.keys();
+            await Promise.all(keys.map(function(k) { return caches.delete(k); }));
+          }
+          if ('serviceWorker' in navigator) {
+            var regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(function(r) { return r.unregister(); }));
+          }
+        } catch (e) {}
+        window.location.reload();
+      }
+      if (link) link.addEventListener('error', purgeAndRecover);
+      window.addEventListener('DOMContentLoaded', function() {
+        var sheet = link ? link.sheet : null;
+        var hasRules = false;
+        try {
+          hasRules = Boolean(sheet && sheet.cssRules && sheet.cssRules.length > 0);
+        } catch (e) {
+          hasRules = false;
+        }
+        if (!hasRules && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+          purgeAndRecover();
+        }
+      });
+    })();
+  </script>
+  <title>Track-IT — 90-Day Calisthenics Tracker</title>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <noscript>
+    <div class="noscript">
+      <strong>Track-IT needs JavaScript.</strong>
+      Your workouts stay privately on this device and work offline once JavaScript is enabled.
+    </div>
+  </noscript>
+
+  <!-- Inline SVG Sprite (no icon fonts) -->
+  <svg class="svg-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-home" viewBox="0 0 24 24">
+      <path d="M4 10.6 12 4l8 6.6V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z"/>
+    </symbol>
+    <symbol id="i-dumbbell" viewBox="0 0 24 24">
+      <path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24">
+      <rect x="4" y="5.5" width="16" height="15" rx="3"/>
+      <path d="M8 3.5v4M16 3.5v4M4 10h16"/>
+    </symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24">
+      <path d="M4.5 19.5h15M7.5 16v-4.5M12 16V7.5M16.5 16v-7"/>
+    </symbol>
+    <symbol id="i-walk" viewBox="0 0 24 24">
+      <circle cx="13" cy="5.5" r="1.8"/>
+      <path d="M9.5 19.5 11.5 14l-2-2.5 2.3-3.2 2.8 2 2.4 1.2M11.5 14l3.5 2 1.2 3.5M9.5 9.8l-2 2.2"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M19.2 14.4A7.6 7.6 0 0 1 9.6 4.8a7.8 7.8 0 1 0 9.6 9.6Z"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="M7.5 5.5 18.5 12l-11 6.5V5.5Z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>
+      <rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="m5 12.5 4.5 4.5L19 7.5"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6 6 18"/>
+    </symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24">
+      <path d="m6 9.5 6 6 6-6"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="6.4"/>
+      <path d="m15.8 15.8 4.4 4.4"/>
+    </symbol>
+    <symbol id="i-more" viewBox="0 0 24 24">
+      <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+      <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"/>
+      <path d="m19.4 13.6 1.1.8-1.6 2.8-1.3-.5a7.8 7.8 0 0 1-1.7 1l-.2 1.4h-3.3l-.2-1.4a7.8 7.8 0 0 1-1.7-1l-1.3.5-1.6-2.8 1.1-.8a7.2 7.2 0 0 1 0-2.2l-1.1-.8 1.6-2.8 1.3.5a7.8 7.8 0 0 1 1.7-1l.2-1.4h3.3l.2 1.4a7.8 7.8 0 0 1 1.7 1l1.3-.5 1.6 2.8-1.1.8a7.2 7.2 0 0 1 0 2.2Z"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 3.5v11.5m0 0 4.2-4.2M12 15l-4.2-4.2"/>
+      <path d="M4.5 17.5v1.5a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-1.5"/>
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24">
+      <path d="M12 15.5V4m0 0 4.2 4.2M12 4 7.8 8.2"/>
+      <path d="M4.5 17.5v1.5a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-1.5"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+      <path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/>
+      <path d="M20.5 4.5V10H15"/>
+    </symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24">
+      <path d="M7 4.5h10v5a5 5 0 0 1-10 0v-5Z"/>
+      <path d="M7 6.5H4.5a2 2 0 0 0 2 3H7M17 6.5h2.5a2 2 0 0 1-2 3H17"/>
+      <path d="M12 14.5v4M8.5 19.5h7"/>
+    </symbol>
+    <symbol id="i-user" viewBox="0 0 24 24">
+      <circle cx="12" cy="8.5" r="3.5"/>
+      <path d="M5.5 19.5c.8-3.4 3.4-5.2 6.5-5.2s5.7 1.8 6.5 5.2"/>
+    </symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24">
+      <path d="M7.5 18.5h9.2a4.3 4.3 0 0 0 1.2-8.4 6 6 0 0 0-11.5-1.2A3.9 3.9 0 0 0 7.5 18.5Z"/>
+    </symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24">
+      <path d="M10 4.5H6a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 6 19.5h4"/>
+      <path d="M14.5 16l4-4-4-4M9.5 12h9"/>
+    </symbol>
+    <symbol id="i-share" viewBox="0 0 24 24">
+      <path d="M12 15V3.5m0 0L8.3 7.2M12 3.5l3.7 3.7"/>
+      <path d="M5 12.5v6A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-6"/>
+    </symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24">
+      <rect x="3.5" y="8" width="17" height="8" rx="2"/>
+      <path d="M7.5 8v3M11 8v4.5M14.5 8v3M17.5 8v2.5"/>
+    </symbol>
+    <symbol id="i-run" viewBox="0 0 24 24">
+      <circle cx="15" cy="5.5" r="1.7"/>
+      <path d="M6.5 13l3.2-2.2 3.3 1.4 3.2 2.3M11.6 11.7l-1.8 4.1-3.3 2.7M13 12.2l1.6 3.5 3.4 2.8M9.5 9.2l3.8-1.4"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4.5 7.5h15M9.5 7.5V5h5v2.5M6.5 7.5l.8 12a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9l.8-12"/>
+    </symbol>
+  </svg>
+
+  <!-- 3-Zone Liquid Glass App Bar -->
+  <header class="app-bar">
+    <div class="app-bar__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="icon icon--sm">
+            <path d="M5 12.5l4.2 4.2L19 7" />
+          </svg>
+        </span>
+        <div class="brand__copy">
+          <span class="brand__name">Track-IT</span>
+          <span class="brand__tag">90-Day Calisthenics</span>
+        </div>
+      </div>
+
+      <button type="button" class="connection" id="connectionBadge" title="Data and sync settings">
+        <span class="connection__dot" aria-hidden="true"></span>
+        <span class="connection__label" id="connectionLabel">On this device</span>
+        <span class="sr-only"> — open data and sync settings</span>
+      </button>
+
+      <div class="app-bar__actions">
+        <button type="button" class="icon-btn theme-btn" id="quickThemeBtn" aria-label="Toggle dark mode" title="Switch light or dark theme">
+          <svg viewBox="0 0 24 24" class="icon icon--sm" id="quickThemeIcon"><use href="#i-moon"/></svg>
+        </button>
+
+        <button type="button" class="avatar-btn" id="userProfileBtn" aria-label="Account and settings" aria-expanded="false" aria-controls="profileDropdown">
+          <span id="userAvatarInitial">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-user"/></svg>
+          </span>
+        </button>
+
+        <div class="profile-dropdown" id="profileDropdown" hidden role="menu" aria-label="Account menu">
+          <div class="profile-dropdown__head">
+            <span class="profile-dropdown__avatar" id="dropdownAvatarLarge">T</span>
+            <div class="profile-dropdown__info">
+              <strong id="dropdownTitleLabel">Local Mode</strong>
+              <span id="dropdownEmailLabel">Saved privately on this device</span>
+            </div>
+          </div>
+          <div class="profile-dropdown__divider"></div>
+          <button type="button" class="profile-dropdown__item" id="menuThemeToggleBtn" role="menuitem">
+            <svg viewBox="0 0 24 24" class="icon icon--sm" id="menuThemeIcon"><use href="#i-moon"/></svg>
+            <span id="menuThemeLabel">Switch to dark mode</span>
+          </button>
+          <button type="button" class="profile-dropdown__item" id="menuSyncSettingsBtn" role="menuitem">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-settings"/></svg>
+            <span>Data &amp; Sync Settings</span>
+          </button>
+          <button type="button" class="profile-dropdown__item" id="menuSyncNowBtn" role="menuitem" hidden>
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-refresh"/></svg>
+            <span>Sync now</span>
+          </button>
+          <button type="button" class="profile-dropdown__item" id="menuSignInBtn" role="menuitem">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-cloud"/></svg>
+            <span>Sign in to sync</span>
+          </button>
+          <button type="button" class="profile-dropdown__item profile-dropdown__item--danger" id="headerSignOutButton" role="menuitem" hidden>
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-logout"/></svg>
+            <span>Sign out</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="shell" id="main" tabindex="-1">
+    <div id="fatalError" class="fatal-error card" hidden role="alert">
+      <h2>Could not open local storage</h2>
+      <p id="fatalErrorMsg">Please close other Track-IT tabs and reload the page.</p>
+      <button type="button" class="btn btn--primary" id="reloadAppBtn">Reload Track-IT</button>
+    </div>
+
+    <!-- Update Banner -->
+    <div class="banner" id="updateBanner" hidden role="status">
+      <div class="banner__copy">
+        <strong>Update ready</strong>
+        <span>Refresh to load the latest version of Track-IT.</span>
+      </div>
+      <button type="button" class="btn btn--soft btn--sm" id="updateRefreshBtn">Refresh</button>
+    </div>
+
+    <!-- VIEW 1: TODAY (Reordered: Hero -> Daily Check-ins -> Weekly Stats -> Checklist -> Activity Chart -> Install Tip) -->
+    <section class="view" id="view-today" aria-labelledby="todayHeading">
+      <h1 id="todayHeading" class="sr-only">Today — Track-IT Dashboard</h1>
+
+      <article class="hero-card" id="todayHeroCard">
+        <div class="hero-card__top">
+          <div>
+            <p class="hero-card__eyebrow" id="heroDateLabel">Today</p>
+            <div class="hero-card__dayline">
+              <span class="hero-card__daynum" id="heroDayNum">Day 1</span>
+              <span class="hero-card__daytotal">/ 90</span>
+            </div>
+          </div>
+          <span class="phase-pill" id="heroPhasePill">Phase 1 · Foundation</span>
+        </div>
+
+        <div class="hero-progress" aria-label="90-day progress">
+          <div class="hero-progress__track">
+            <div class="hero-progress__fill" id="heroProgressFill" style="width: 2%"></div>
+          </div>
+          <div class="hero-progress__meta">
+            <span id="heroWeekLabel">Week 1 of 13</span>
+            <span id="heroPercentLabel">1% complete</span>
+          </div>
+        </div>
+
+        <div class="hero-today">
+          <div class="hero-today__copy">
+            <span class="micro-label micro-label--light">TODAY'S FOCUS</span>
+            <strong id="heroWorkoutTitle">Full Body A</strong>
+            <span id="heroWorkoutMeta">45 min · plus 20–30 min evening walk</span>
+          </div>
+          <button type="button" class="btn btn--hero" id="heroStartBtn">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-play"/></svg>
+            <span id="heroStartBtnLabel">Start</span>
+          </button>
+        </div>
+      </article>
+
+      <!-- Clean 2-pill Daily Actions directly beneath Hero (never wraps awkwardly) -->
+      <section class="quick-strip" aria-label="Today's quick check-ins">
+        <button type="button" class="quick-toggle" id="quickWalkBtn" aria-pressed="false">
+          <span class="quick-toggle__icon quick-toggle__icon--walk" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-walk"/></svg>
+          </span>
+          <span class="quick-toggle__copy">
+            <strong>Walk</strong>
+            <span id="quickWalkSub">25 min goal</span>
+          </span>
+          <span class="quick-toggle__check" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-check"/></svg>
+          </span>
+        </button>
+
+        <button type="button" class="quick-toggle" id="quickSleepBtn" aria-pressed="false">
+          <span class="quick-toggle__icon quick-toggle__icon--sleep" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-moon"/></svg>
+          </span>
+          <span class="quick-toggle__copy">
+            <strong>Sleep</strong>
+            <span id="quickSleepSub">7–9 hrs</span>
+          </span>
+          <span class="quick-toggle__check" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-check"/></svg>
+          </span>
+        </button>
+      </section>
+
+      <!-- Pure Numeric 3-Cell Weekly Snapshot -->
+      <section class="card stats-card" aria-label="This week overview">
+        <div class="stats-grid">
+          <div class="stats-cell">
+            <span class="micro-label">Strength</span>
+            <strong class="stats-cell__val" id="weekStrengthVal">0/3</strong>
+            <span class="stats-cell__sub">Full body</span>
+          </div>
+          <div class="stats-cell">
+            <span class="micro-label">Walks</span>
+            <strong class="stats-cell__val" id="weekWalksVal">0/7</strong>
+            <span class="stats-cell__sub">Evening</span>
+          </div>
+          <div class="stats-cell">
+            <span class="micro-label">Streak</span>
+            <strong class="stats-cell__val" id="streakVal">0d</strong>
+            <span class="stats-cell__sub">Active days</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8-Item Weekly Workout Checklist -->
+      <section class="card checklist-card" aria-labelledby="weeklyChecklistHeading">
+        <div class="card__head">
+          <div>
+            <p class="micro-label">This week's tracker</p>
+            <h2 id="weeklyChecklistHeading">Weekly checklist</h2>
+          </div>
+          <span class="count-pill" id="checklistCountPill">0/8</span>
+        </div>
+        <div class="mini-progress">
+          <div class="mini-progress__fill" id="checklistProgressFill" style="width: 0%"></div>
+        </div>
+        <ul class="checklist" id="weeklyChecklist"></ul>
+      </section>
+
+      <!-- Activity at a Glance Bar Chart (with value labels) -->
+      <section class="card chart-card" aria-labelledby="glanceHeading">
+        <div class="card__head">
+          <div>
+            <p class="micro-label">Activity at a glance</p>
+            <h2 id="glanceHeading">Active minutes</h2>
+          </div>
+          <strong class="chart-total" id="chartTotalVal">0 min</strong>
+        </div>
+
+        <div class="segmented" role="tablist" aria-label="Chart period" id="chartPeriodTabs">
+          <button type="button" role="tab" data-period="week" aria-selected="true" class="segmented__btn is-active">Week</button>
+          <button type="button" role="tab" data-period="month" aria-selected="false" class="segmented__btn">Month</button>
+          <button type="button" role="tab" data-period="quarter" aria-selected="false" class="segmented__btn">3M</button>
+          <button type="button" role="tab" data-period="year" aria-selected="false" class="segmented__btn">Year</button>
+        </div>
+
+        <div class="bar-chart" id="activityBarChart" role="img" aria-label="Activity minutes bar chart"></div>
+        <p class="chart-summary" id="chartSummary">0 sessions · 0 evening walks</p>
+      </section>
+
+      <!-- Install PWA Tip -->
+      <section class="card install-card" id="installTipCard" hidden>
+        <div class="install-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="icon"><use href="#i-share"/></svg>
+        </div>
+        <div class="install-card__copy">
+          <strong>Install Track-IT on your phone</strong>
+          <p id="installTipText">Tap Share → Add to Home Screen to launch Track-IT like a native app offline.</p>
+        </div>
+        <div class="install-card__actions">
+          <button type="button" class="btn btn--primary btn--sm" id="installPwaBtn" hidden>Install</button>
+          <button type="button" class="icon-btn icon-btn--sm" id="dismissInstallTipBtn" aria-label="Dismiss install tip">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+          </button>
+        </div>
+      </section>
+    </section>
+
+    <!-- VIEW 2: WORKOUT (Improved: compact live progress + last-time cues + add/remove sets) -->
+    <section class="view" id="view-workout" aria-labelledby="workoutHeading" hidden>
+      <div class="page-head">
+        <p class="micro-label" id="workoutDateEyebrow">Active session</p>
+        <h1 id="workoutHeading">Workout</h1>
+      </div>
+
+      <div class="template-strip" role="tablist" aria-label="Workout templates" id="templateStrip"></div>
+
+      <article class="card session-meta-card" id="sessionMetaCard">
+        <div class="session-meta__top">
+          <div class="session-meta__info">
+            <span class="phase-chip" id="sessionPhaseChip">Phase 1 · Foundation</span>
+            <h2 id="sessionTitle">Monday — Full Body A</h2>
+            <p class="muted" id="sessionSubtitle">Chest + back + legs + core + arms</p>
+          </div>
+          <div class="stopwatch">
+            <span class="stopwatch__time" id="sessionTimerDisplay">0:00</span>
+            <button type="button" class="btn btn--soft btn--xs" id="sessionTimerToggleBtn">
+              <svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-play"/></svg>
+              <span id="sessionTimerToggleLabel">Start</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="session-progress-wrap" id="sessionProgressWrap">
+          <div class="session-progress-meta">
+            <span id="sessionSetsDoneLabel">0 / 16 sets done</span>
+            <span id="sessionSetsPctLabel">0%</span>
+          </div>
+          <div class="mini-progress">
+            <div class="mini-progress__fill" id="sessionSetsFill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="session-controls">
+          <label class="date-inline">
+            <span class="micro-label">Date</span>
+            <input type="date" id="sessionDateInput" class="input input--compact">
+          </label>
+          <label class="switch-chip" id="deloadChip">
+            <input type="checkbox" id="sessionDeloadToggle">
+            <span>Deload (−⅓ sets)</span>
+          </label>
+        </div>
+      </article>
+
+      <!-- Warm-up (Strength Days) -->
+      <section class="card collapsible-card" id="warmupSection">
+        <button type="button" class="collapsible-head" id="warmupToggleBtn" aria-expanded="false" aria-controls="warmupBody">
+          <div>
+            <p class="micro-label">5 minutes</p>
+            <h3>Warm-up</h3>
+          </div>
+          <span class="count-pill" id="warmupCountPill">0/6</span>
+        </button>
+        <div class="collapsible-body" id="warmupBody" hidden>
+          <ul class="step-list" id="warmupList"></ul>
+        </div>
+      </section>
+
+      <!-- Exercise Cards Container -->
+      <div id="exerciseList" class="exercise-list"></div>
+
+      <!-- Cardio Interval Panel -->
+      <section class="card cardio-card" id="cardioPanel" hidden>
+        <div class="card__head">
+          <div>
+            <p class="micro-label" id="cardioWeekLabel">Week 1 plan</p>
+            <h2 id="cardioPlanTitle">20–25 min brisk walking</h2>
+          </div>
+          <span class="phase-chip" id="cardioWarmupBadge">Walk first</span>
+        </div>
+        <p class="muted" id="cardioWarmupNote">Always warm up with 5 minutes of walking before jogging.</p>
+
+        <div class="cardio-timer-box">
+          <span class="cardio-phase-label" id="cardioIntervalLabel">Ready</span>
+          <strong class="cardio-clock" id="cardioClockDisplay">20:00</strong>
+          <div class="cardio-btn-row">
+            <button type="button" class="btn btn--primary" id="cardioStartBtn">Start cardio timer</button>
+            <button type="button" class="btn btn--soft" id="cardioResetBtn">Reset</button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span class="field__label">Duration completed (minutes)</span>
+          <input type="number" id="cardioDurationInput" class="input" min="1" max="180" step="1" placeholder="25">
+        </label>
+      </section>
+
+      <!-- Rest Day Panel -->
+      <section class="card rest-card" id="restPanel" hidden>
+        <div class="rest-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="icon"><use href="#i-moon"/></svg>
+        </div>
+        <h2>Recovery &amp; Rest Day</h2>
+        <p class="muted">Muscles adapt and grow during rest. Enjoy gentle mobility, light walking, hydration, and a full 7–9 hours of sleep.</p>
+      </section>
+
+      <!-- Cool-down (Strength Days) -->
+      <section class="card collapsible-card" id="cooldownSection">
+        <button type="button" class="collapsible-head" id="cooldownToggleBtn" aria-expanded="false" aria-controls="cooldownBody">
+          <div>
+            <p class="micro-label">5 minutes</p>
+            <h3>Cool-down stretches</h3>
+          </div>
+          <span class="count-pill" id="cooldownCountPill">0/5</span>
+        </button>
+        <div class="collapsible-body" id="cooldownBody" hidden>
+          <ul class="step-list" id="cooldownList"></ul>
+        </div>
+      </section>
+
+      <!-- Session Notes & Save -->
+      <section class="card session-save-card">
+        <label class="field">
+          <span class="field__label">Session notes (optional)</span>
+          <textarea id="sessionNotesInput" class="input input--area" rows="2" maxlength="500" placeholder="How did energy, form, and backpack weight feel?"></textarea>
+        </label>
+        <button type="button" class="btn btn--primary btn--block" id="saveWorkoutBtn">
+          <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-check"/></svg>
+          <span id="saveWorkoutBtnLabel">Complete &amp; save workout</span>
+        </button>
+      </section>
+    </section>
+
+    <!-- VIEW 3: PLAN (Reordered: Active Phase first -> Weekly Rhythm -> Collapsible Other Phases) -->
+    <section class="view" id="view-plan" aria-labelledby="planHeading" hidden>
+      <div class="page-head">
+        <p class="micro-label">0 pull-ups · Home only</p>
+        <h1 id="planHeading">90-Day Plan</h1>
+      </div>
+
+      <div class="segmented" role="tablist" aria-label="Plan sections" id="planTabs">
+        <button type="button" role="tab" data-tab="routine" aria-selected="true" class="segmented__btn is-active">Routine</button>
+        <button type="button" role="tab" data-tab="ladders" aria-selected="false" class="segmented__btn">Ladders</button>
+        <button type="button" role="tab" data-tab="rules" aria-selected="false" class="segmented__btn">Cardio &amp; Rules</button>
+      </div>
+
+      <div id="planTabRoutine" class="tab-panel">
+        <section id="activePhaseSpotlight"></section>
+
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <p class="micro-label">Weekly rhythm</p>
+              <h2>Monday – Sunday</h2>
+            </div>
+            <span class="count-pill">3× full body</span>
+          </div>
+          <div class="schedule-list" id="weeklyScheduleList"></div>
+        </section>
+
+        <section class="phase-cards" id="otherPhaseCards"></section>
+      </div>
+
+      <div id="planTabLadders" class="tab-panel" hidden>
+        <p class="muted section-lead">Tap a step to mark your current active level. Earn each progression with clean form.</p>
+        <div id="ladderCards" class="ladder-cards"></div>
+      </div>
+
+      <div id="planTabRules" class="tab-panel" hidden>
+        <section class="card cardio-spotlight" id="cardioSpotlightCard"></section>
+
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <p class="micro-label">Saturday progression</p>
+              <h2>Walk to continuous run</h2>
+            </div>
+          </div>
+          <div class="cardio-table" id="cardioProgressionList"></div>
+        </section>
+
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <p class="micro-label">Equipment needed</p>
+              <h2>Home setup</h2>
+            </div>
+          </div>
+          <ul class="bullet-list" id="equipmentList"></ul>
+        </section>
+
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <p class="micro-label">Stay injury-free</p>
+              <h2>Progression &amp; safety rules</h2>
+            </div>
+          </div>
+          <div class="rules-list" id="rulesList"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- VIEW 4: PROGRESS (Reordered Check-ins: Milestones -> PRs -> Switchable Trend -> History List) -->
+    <section class="view" id="view-progress" aria-labelledby="progressHeading" hidden>
+      <div class="page-head">
+        <p class="micro-label">All-time record</p>
+        <h1 id="progressHeading">Progress</h1>
+      </div>
+
+      <div class="segmented" role="tablist" aria-label="Progress sections" id="progressTabs">
+        <button type="button" role="tab" data-tab="history" aria-selected="true" class="segmented__btn is-active">History</button>
+        <button type="button" role="tab" data-tab="checkins" aria-selected="false" class="segmented__btn">Check-ins</button>
+      </div>
+
+      <div id="progressTabHistory" class="tab-panel">
+        <section class="card summary-panel">
+          <div class="stats-grid">
+            <div class="stats-cell">
+              <span class="micro-label">Sessions</span>
+              <strong class="stats-cell__val" id="totalSessionsVal">0</strong>
+            </div>
+            <div class="stats-cell">
+              <span class="micro-label">Walks</span>
+              <strong class="stats-cell__val" id="totalWalksVal">0</strong>
+            </div>
+            <div class="stats-cell">
+              <span class="micro-label">Active time</span>
+              <strong class="stats-cell__val" id="totalTimeVal">0m</strong>
+            </div>
+          </div>
+        </section>
+
+        <div class="filter-pills" role="group" aria-label="Filter history" id="historyFilterPills">
+          <button type="button" class="filter-pill is-active" data-filter="all">All</button>
+          <button type="button" class="filter-pill" data-filter="strength">Strength</button>
+          <button type="button" class="filter-pill" data-filter="cardio">Cardio</button>
+          <button type="button" class="filter-pill" data-filter="walks">Walks</button>
+        </div>
+
+        <label class="search-box">
+          <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-search"/></svg>
+          <input type="search" id="historySearchInput" placeholder="Search workouts, walks or notes…">
+        </label>
+
+        <div id="historyLedger" class="ledger"></div>
+      </div>
+
+      <div id="progressTabCheckins" class="tab-panel" hidden>
+        <section class="card milestone-card">
+          <div class="card__head">
+            <div>
+              <p class="micro-label">90-day checkpoints</p>
+              <h2>Day 1 · 30 · 60 · 90</h2>
+            </div>
+            <button type="button" class="btn btn--primary btn--sm" id="addCheckinBtn">
+              <svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-plus"/></svg>
+              <span>Log test</span>
+            </button>
+          </div>
+          <div class="milestone-row" id="milestoneRow"></div>
+          <p class="muted hint-text">Record a 10 push-up form video and front/side/back photos on Day 1, 30, 60, and 90.</p>
+        </section>
+
+        <section class="card pr-card">
+          <div class="card__head">
+            <div>
+              <p class="micro-label">Personal bests</p>
+              <h2>Strength &amp; body</h2>
+            </div>
+          </div>
+          <div class="pr-grid">
+            <div class="pr-cell">
+              <span class="micro-label">Max push-ups</span>
+              <strong id="prPushupsVal">—</strong>
+            </div>
+            <div class="pr-cell">
+              <span class="micro-label">Max plank</span>
+              <strong id="prPlankVal">—</strong>
+            </div>
+            <div class="pr-cell">
+              <span class="micro-label">Longest run</span>
+              <strong id="prRunVal">—</strong>
+            </div>
+            <div class="pr-cell">
+              <span class="micro-label">Latest weight</span>
+              <strong id="prWeightVal">—</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" id="trendCard" hidden>
+          <div class="card__head">
+            <div>
+              <p class="micro-label">Trend</p>
+              <h2 id="trendTitle">Push-ups progression</h2>
+            </div>
+          </div>
+          <div class="segmented segmented--sm" role="tablist" aria-label="Trend metric" id="trendMetricTabs">
+            <button type="button" role="tab" data-metric="maxPushups" aria-selected="true" class="segmented__btn is-active">Push-ups</button>
+            <button type="button" role="tab" data-metric="maxPlankSec" aria-selected="false" class="segmented__btn">Plank</button>
+            <button type="button" role="tab" data-metric="weightKg" aria-selected="false" class="segmented__btn">Weight</button>
+            <button type="button" role="tab" data-metric="waistCm" aria-selected="false" class="segmented__btn">Waist</button>
+          </div>
+          <div class="sparkline-wrap" id="trendSparkline"></div>
+        </section>
+
+        <div id="checkinsList" class="ledger"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating Rest Timer Pill -->
+  <div class="rest-pill" id="restTimerPill" hidden role="status" aria-live="polite">
+    <span class="rest-pill__label">Rest</span>
+    <strong class="rest-pill__time" id="restTimerDisplay">1:15</strong>
+    <div class="rest-pill__btns">
+      <button type="button" class="rest-pill__btn" id="restMinusBtn" aria-label="Subtract 15 seconds">−15</button>
+      <button type="button" class="rest-pill__btn" id="restPlusBtn" aria-label="Add 15 seconds">+15</button>
+      <button type="button" class="rest-pill__btn rest-pill__btn--skip" id="restSkipBtn">Skip</button>
+    </div>
+  </div>
+
+  <!-- 5-Slot Liquid Glass Bottom Dock -->
+  <nav class="dock" aria-label="Primary navigation">
+    <div class="dock__inner">
+      <button type="button" class="dock__tab" data-view="today" aria-current="page">
+        <svg viewBox="0 0 24 24" class="icon"><use href="#i-home"/></svg>
+        <span>Today</span>
+      </button>
+      <button type="button" class="dock__tab" data-view="workout">
+        <svg viewBox="0 0 24 24" class="icon"><use href="#i-dumbbell"/></svg>
+        <span>Workout</span>
+      </button>
+      <button type="button" class="dock__fab" id="dockAddBtn" aria-label="Quick log">
+        <svg viewBox="0 0 24 24" class="icon icon--lg"><use href="#i-plus"/></svg>
+      </button>
+      <button type="button" class="dock__tab" data-view="plan">
+        <svg viewBox="0 0 24 24" class="icon"><use href="#i-calendar"/></svg>
+        <span>Plan</span>
+      </button>
+      <button type="button" class="dock__tab" data-view="progress">
+        <svg viewBox="0 0 24 24" class="icon"><use href="#i-chart"/></svg>
+        <span>Progress</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" hidden role="status" aria-live="polite">
+    <span id="toastMsg">Saved</span>
+    <button type="button" class="toast__undo" id="toastUndoBtn" hidden>Undo</button>
+  </div>
+
+  <!-- SHEET: Quick Log (+ FAB) -->
+  <dialog class="sheet sheet--compact" id="quickLogSheet" aria-labelledby="quickLogTitle">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <header class="sheet__head">
+      <h2 id="quickLogTitle">Quick log</h2>
+      <button type="button" class="icon-btn" data-close-dialog="quickLogSheet" aria-label="Close">
+        <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="sheet__body">
+      <div class="action-grid">
+        <button type="button" class="action-tile" data-quick-action="workout">
+          <span class="action-tile__icon"><svg viewBox="0 0 24 24" class="icon"><use href="#i-dumbbell"/></svg></span>
+          <strong>Start workout</strong>
+          <span>Today's routine</span>
+        </button>
+        <button type="button" class="action-tile" data-quick-action="walk">
+          <span class="action-tile__icon action-tile__icon--blue"><svg viewBox="0 0 24 24" class="icon"><use href="#i-walk"/></svg></span>
+          <strong>Evening walk</strong>
+          <span>20–30 min walk</span>
+        </button>
+        <button type="button" class="action-tile" data-quick-action="sleep">
+          <span class="action-tile__icon action-tile__icon--indigo"><svg viewBox="0 0 24 24" class="icon"><use href="#i-moon"/></svg></span>
+          <strong>Sleep &amp; recovery</strong>
+          <span>Log last night</span>
+        </button>
+        <button type="button" class="action-tile" data-quick-action="checkin">
+          <span class="action-tile__icon action-tile__icon--amber"><svg viewBox="0 0 24 24" class="icon"><use href="#i-ruler"/></svg></span>
+          <strong>30-day check-in</strong>
+          <span>Reps, plank, weight</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- SHEET: Daily Log (Walk / Sleep / Mobility) -->
+  <dialog class="sheet sheet--compact" id="dailyLogSheet" aria-labelledby="dailyLogTitle">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <header class="sheet__head">
+      <h2 id="dailyLogTitle">Daily walk &amp; recovery</h2>
+      <button type="button" class="icon-btn" data-close-dialog="dailyLogSheet" aria-label="Close">
+        <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <form class="sheet__body" id="dailyLogForm" novalidate>
+      <p class="form-error" id="dailyLogError" hidden role="alert"></p>
+      <label class="field">
+        <span class="field__label">Date</span>
+        <input type="date" id="dailyDateInput" class="input" required>
+      </label>
+      <label class="field">
+        <span class="field__label">Evening walk minutes</span>
+        <input type="number" id="dailyWalkMinInput" class="input" min="0" max="300" step="1" placeholder="25">
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="dailyWalkDoneInput">
+        <span>Evening walk completed</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="dailyMobilityDoneInput">
+        <span>Morning mobility &amp; easy walk completed</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="dailySleepMetInput">
+        <span>Sleep routine maintained (target 11 PM – 6:30 AM)</span>
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span class="field__label">Bedtime <small>(optional)</small></span>
+          <input type="time" id="dailyBedtimeInput" class="input">
+        </label>
+        <label class="field">
+          <span class="field__label">Wake time <small>(optional)</small></span>
+          <input type="time" id="dailyWakeTimeInput" class="input">
+        </label>
+      </div>
+      <label class="field">
+        <span class="field__label">Notes <small>(optional)</small></span>
+        <textarea id="dailyNotesInput" class="input input--area" rows="2" maxlength="300" placeholder="Energy, stiffness, walk route…"></textarea>
+      </label>
+      <button type="submit" class="btn btn--primary btn--block" id="dailyLogSubmitBtn">Save daily log</button>
+    </form>
+  </dialog>
+
+  <!-- SHEET: 30-Day Check-in -->
+  <dialog class="sheet" id="checkinSheet" aria-labelledby="checkinTitle">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <header class="sheet__head">
+      <h2 id="checkinTitle">Log 30-day check-in</h2>
+      <button type="button" class="icon-btn" data-close-dialog="checkinSheet" aria-label="Close">
+        <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <form class="sheet__body" id="checkinForm" novalidate>
+      <p class="form-error" id="checkinError" hidden role="alert"></p>
+      <input type="hidden" id="checkinIdInput">
+      <div class="field-row">
+        <label class="field">
+          <span class="field__label">Date</span>
+          <input type="date" id="checkinDateInput" class="input" required>
+        </label>
+        <label class="field">
+          <span class="field__label">Milestone</span>
+          <select id="checkinMilestoneInput" class="input">
+            <option value="">Regular log</option>
+            <option value="1">Day 1 baseline</option>
+            <option value="30">Day 30</option>
+            <option value="60">Day 60</option>
+            <option value="90">Day 90 final</option>
+          </select>
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field">
+          <span class="field__label">Max push-ups</span>
+          <input type="number" id="checkinPushupsInput" class="input" min="0" max="500" step="1" placeholder="e.g. 15">
+        </label>
+        <label class="field">
+          <span class="field__label">Max plank (sec)</span>
+          <input type="number" id="checkinPlankInput" class="input" min="0" max="3600" step="1" placeholder="e.g. 45">
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field">
+          <span class="field__label">Weight (kg)</span>
+          <input type="number" id="checkinWeightInput" class="input" min="25" max="300" step="0.1" placeholder="70.0">
+        </label>
+        <label class="field">
+          <span class="field__label">Waist (cm)</span>
+          <input type="number" id="checkinWaistInput" class="input" min="40" max="200" step="0.1" placeholder="86.0">
+        </label>
+      </div>
+      <label class="field">
+        <span class="field__label">Comfortable run duration (min)</span>
+        <input type="number" id="checkinRunInput" class="input" min="0" max="300" step="0.5" placeholder="e.g. 12">
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="checkinVideoInput">
+        <span>Recorded 10 push-up form check video</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="checkinPhotosInput">
+        <span>Took front, side &amp; back progress photos</span>
+      </label>
+      <label class="field">
+        <span class="field__label">Notes <small>(optional)</small></span>
+        <textarea id="checkinNotesInput" class="input input--area" rows="2" maxlength="400" placeholder="How do clothes fit? Energy & strength changes…"></textarea>
+      </label>
+      <button type="submit" class="btn btn--primary btn--block" id="checkinSubmitBtn">Save check-in</button>
+    </form>
+  </dialog>
+
+  <!-- SHEET: Data & Sync Settings -->
+  <dialog class="sheet" id="settingsSheet" aria-labelledby="settingsTitle">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <header class="sheet__head">
+      <h2 id="settingsTitle">Data &amp; Sync Settings</h2>
+      <button type="button" class="icon-btn" data-close-dialog="settingsSheet" aria-label="Close">
+        <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="sheet__body">
+      <div class="settings-block">
+        <h3>Appearance</h3>
+        <div class="segmented" role="tablist" aria-label="Theme preference" id="themePrefTabs">
+          <button type="button" role="tab" data-theme-pref="auto" aria-selected="true" class="segmented__btn is-active">Auto</button>
+          <button type="button" role="tab" data-theme-pref="light" aria-selected="false" class="segmented__btn">Light</button>
+          <button type="button" role="tab" data-theme-pref="dark" aria-selected="false" class="segmented__btn">Dark</button>
+        </div>
+      </div>
+
+      <div class="settings-divider"></div>
+
+      <form id="settingsForm" class="settings-block" novalidate>
+        <p class="form-error" id="settingsError" hidden role="alert"></p>
+        <h3>90-Day Program</h3>
+        <label class="field">
+          <span class="field__label">Day 1 start date</span>
+          <input type="date" id="settingStartDate" class="input" required>
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span class="field__label">Phase target</span>
+            <select id="settingPhaseOverride" class="input">
+              <option value="">Auto (from Day #)</option>
+              <option value="1">Phase 1 (Days 1–30)</option>
+              <option value="2">Phase 2 (Days 31–60)</option>
+              <option value="3">Phase 3 (Days 61–90)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field__label">Rest timer (sec)</span>
+            <input type="number" id="settingRestSec" class="input" min="15" max="300" step="5">
+          </label>
+        </div>
+        <label class="field">
+          <span class="field__label">Daily evening walk goal (min)</span>
+          <input type="number" id="settingWalkGoal" class="input" min="5" max="180" step="5">
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="settingDeloadAuto">
+          <span>Auto-suggest Week 4 deload (−⅓ sets)</span>
+        </label>
+        <button type="submit" class="btn btn--primary btn--block">Save settings</button>
+      </form>
+
+      <div class="settings-divider"></div>
+
+      <div class="settings-block">
+        <h3>Cloud Sync (Supabase)</h3>
+        <p class="muted" id="syncStatusDetail">Using local-only storage on this device.</p>
+        <div class="btn-row">
+          <button type="button" class="btn btn--soft" id="settingsOpenAuthBtn">Sign in / Account</button>
+          <button type="button" class="btn btn--soft" id="settingsSyncNowBtn" hidden>Sync now</button>
+        </div>
+      </div>
+
+      <div class="settings-divider"></div>
+
+      <div class="settings-block">
+        <h3>Your data</h3>
+        <p class="muted">Track-IT saves everything locally in your browser's IndexedDB so it works completely offline. Keep an occasional backup.</p>
+        <div class="btn-row">
+          <button type="button" class="btn btn--soft" id="exportBackupBtn">
+            <svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-download"/></svg>
+            <span>Backup JSON</span>
+          </button>
+          <label class="btn btn--soft file-btn">
+            <svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-upload"/></svg>
+            <span>Restore JSON</span>
+            <input type="file" id="importBackupInput" accept="application/json,.json" hidden>
+          </label>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn--soft" id="exportWorkoutsCsvBtn">Workouts CSV</button>
+          <button type="button" class="btn btn--soft" id="exportCheckinsCsvBtn">Check-ins CSV</button>
+        </div>
+        <button type="button" class="btn btn--danger-soft btn--block" id="eraseAllBtn">Erase all local data</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- SHEET: Auth -->
+  <dialog class="sheet sheet--compact" id="authSheet" aria-labelledby="authTitle">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <header class="sheet__head">
+      <h2 id="authTitle">Sign in to Track-IT</h2>
+      <button type="button" class="icon-btn" data-close-dialog="authSheet" aria-label="Close">
+        <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="sheet__body">
+      <p class="muted auth-notice" id="authConfigNotice" hidden>
+        Supabase keys aren't added yet. Track-IT works 100% offline on this device until you add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>.
+      </p>
+
+      <div class="segmented" role="tablist" aria-label="Auth mode" id="authModeTabs">
+        <button type="button" role="tab" data-mode="signin" aria-selected="true" class="segmented__btn is-active">Sign in</button>
+        <button type="button" role="tab" data-mode="signup" aria-selected="false" class="segmented__btn">Create account</button>
+      </div>
+
+      <form id="authForm" novalidate>
+        <p class="form-error" id="authError" hidden role="alert"></p>
+        <p class="form-success" id="authSuccess" hidden role="status"></p>
+        <label class="field">
+          <span class="field__label">Email</span>
+          <input type="email" id="authEmailInput" class="input" autocomplete="email" placeholder="you@example.com" required>
+        </label>
+        <label class="field" id="authPasswordField">
+          <span class="field__label">Password</span>
+          <input type="password" id="authPasswordInput" class="input" autocomplete="current-password" placeholder="At least 6 characters" required>
+        </label>
+        <button type="submit" class="btn btn--primary btn--block" id="authSubmitBtn">Sign in</button>
+      </form>
+
+      <button type="button" class="btn btn--soft btn--block" id="googleAuthBtn">Continue with Google</button>
+      <div class="auth-links">
+        <button type="button" class="link-btn" id="forgotPasswordBtn">Forgot password?</button>
+        <button type="button" class="link-btn" data-close-dialog="authSheet">Continue on this device</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- SHEET: Action / Confirmation Sheet -->
+  <dialog class="sheet sheet--compact" id="actionSheet" aria-labelledby="actionSheetTitle">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <header class="sheet__head">
+      <h2 id="actionSheetTitle">Options</h2>
+      <button type="button" class="icon-btn" data-close-dialog="actionSheet" aria-label="Close">
+        <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="sheet__body">
+      <p class="muted" id="actionSheetMessage" hidden></p>
+      <div class="action-list" id="actionSheetList"></div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
