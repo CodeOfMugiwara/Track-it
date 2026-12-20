@@ -18,7 +18,9 @@ import {
   WEEKLY_SCHEDULE,
   CARDIO_PROGRESSION,
   WORKOUT_TEMPLATES,
-  getTemplateExercises
+  getScheduleForPhase,
+  getTemplateExercises,
+  getTemplatesForPhase
 } from './program.js';
 
 import {
@@ -742,7 +744,7 @@ function renderSyncSettingsText() {
 function renderTodayView() {
   const today = toISODate();
   const prog = computeProgramStatus(state.settings, today);
-  const checklist = computeWeeklyChecklist(today, { workouts: state.workouts, dailyLogs: state.dailyLogs });
+  const checklist = computeWeeklyChecklist(today, { workouts: state.workouts, dailyLogs: state.dailyLogs, phaseId: prog.phase.id });
   const streak = computeActivityStreak(today, { workouts: state.workouts, dailyLogs: state.dailyLogs });
   const todayLog = getActiveDailyLogs(state.dailyLogs).find(l => l.date === today) || null;
   const activeWorkouts = getActiveWorkouts(state.workouts);
@@ -767,7 +769,7 @@ function renderTodayView() {
   $('heroStartBtnLabel').textContent = todayWorkoutDone ? 'View' : 'Start';
 
   // 3-cell summary
-  $('weekStrengthVal').textContent = `${checklist.strengthCount}/3`;
+  $('weekStrengthVal').textContent = `${checklist.strengthCount}/${checklist.strengthTarget}`;
   $('weekWalksVal').textContent = `${checklist.walksCompleted}/7`;
   $('streakVal').textContent = `${streak}d`;
 
@@ -825,11 +827,18 @@ function renderTodayView() {
 }
 
 async function handleChecklistClick(id) {
-  if (id === 'mon_a') { loadTemplateDraft('full_body_a'); showView('workout'); return; }
-  if (id === 'wed_b') { loadTemplateDraft('full_body_b'); showView('workout'); return; }
-  if (id === 'fri_c') { loadTemplateDraft('full_body_c'); showView('workout'); return; }
+  const prog = computeProgramStatus(state.settings, toISODate());
+  const isMonth1 = prog.phase.id === 1;
+  if (id === 'mon') { loadTemplateDraft(isMonth1 ? 'full_body_a' : 'push_a'); showView('workout'); return; }
+  if (id === 'wed') { loadTemplateDraft(isMonth1 ? 'full_body_b' : 'legs_abs'); showView('workout'); return; }
+  if (id === 'fri') { loadTemplateDraft(isMonth1 ? 'full_body_c' : 'pull_b'); showView('workout'); return; }
   if (id === 'sat_cardio') { loadTemplateDraft('cardio'); showView('workout'); return; }
-  if (id === 'tue_mob' || id === 'thu_mob') {
+  if (id === 'tue' || id === 'thu') {
+    if (!isMonth1) {
+      loadTemplateDraft(id === 'tue' ? 'pull_a' : 'push_b');
+      showView('workout');
+      return;
+    }
     const today = toISODate();
     const existing = getActiveDailyLogs(state.dailyLogs).find(l => l.date === today);
     await repo.upsertDailyLog({ date: today, morningMobilityDone: !existing?.morningMobilityDone });
@@ -846,9 +855,13 @@ function renderWorkoutView() {
   const prog = computeProgramStatus(state.settings, state.draftDate || toISODate());
   const tpl = WORKOUT_TEMPLATES[state.activeTemplate] || WORKOUT_TEMPLATES.full_body_a;
 
-  // Template selector strip
+  // Template selector strip (auto-shows Month 1 3-day or Month 2–3 5-day split)
+  const phaseTemplates = getTemplatesForPhase(prog.phase.id);
+  const stripList = phaseTemplates.includes(state.activeTemplate)
+    ? phaseTemplates
+    : [state.activeTemplate, ...phaseTemplates];
   const strip = $('templateStrip');
-  strip.innerHTML = TEMPLATE_ORDER.map(id => {
+  strip.innerHTML = stripList.map(id => {
     const t = WORKOUT_TEMPLATES[id];
     return `<button type="button" role="tab" aria-selected="${id === state.activeTemplate}" class="template-pill${id === state.activeTemplate ? ' is-active' : ''}" data-template="${id}">${escapeHTML(t.shortLabel)}</button>`;
   }).join('');
@@ -1158,8 +1171,9 @@ function renderPlanView() {
     </article>
   `;
 
-  // Weekly schedule
-  $('weeklyScheduleList').innerHTML = WEEKLY_SCHEDULE.map(row => `
+  // Weekly schedule matches active phase (3-day Month 1 vs 5-day Month 2–3)
+  const activeSchedule = getScheduleForPhase(prog.phase.id);
+  $('weeklyScheduleList').innerHTML = activeSchedule.map(row => `
     <div class="schedule-row${row.dayOfWeek === todayDow ? ' is-today' : ''}">
       <span class="schedule-row__day">${escapeHTML(row.day)}</span>
       <div class="schedule-row__body">

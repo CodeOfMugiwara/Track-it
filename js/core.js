@@ -8,11 +8,11 @@
 
 import {
   CHECKIN_MILESTONES,
-  WEEKLY_CHECKLIST_ITEMS,
   WORKOUT_TEMPLATES,
   getCardioForWeek,
   getPhaseForDay,
   getScheduleForDayOfWeek,
+  getWeeklyChecklistForPhase,
   isDeloadWeek
 } from './program.js';
 
@@ -168,7 +168,7 @@ export function computeProgramStatus(settings, todayISO = toISODate()) {
     : null;
   const activePhase = phaseOverride ? getPhaseForDay(phaseOverride === 1 ? 1 : phaseOverride === 2 ? 31 : 61) : autoPhase;
   const deload = Boolean(settings?.deloadAuto !== false && isDeloadWeek(weekNumber));
-  const schedule = getScheduleForDayOfWeek(dayOfWeekOf(todayISO));
+  const schedule = getScheduleForDayOfWeek(dayOfWeekOf(todayISO), activePhase.id);
   const cardioPlan = getCardioForWeek(weekNumber);
 
   return {
@@ -389,22 +389,34 @@ export function getActiveDailyLogs(dailyLogs = []) {
 }
 
 /**
- * Compute the 8-item Weekly Workout Tracker from PDF page 43.
+ * Compute the 8-item Weekly Workout Tracker dynamically for Month 1 (3-day)
+ * or Month 2 & 3 (5-day V-taper split).
  */
-export function computeWeeklyChecklist(weekAnchorISO, { workouts = [], dailyLogs = [] } = {}) {
+export function computeWeeklyChecklist(weekAnchorISO, { workouts = [], dailyLogs = [], phaseId = 1 } = {}) {
   const dates = getWeekDates(weekAnchorISO);
   const [mon, tue, wed, thu, fri, sat, sun] = dates;
   const activeWorkouts = getActiveWorkouts(workouts);
   const logByDate = new Map(getActiveDailyLogs(dailyLogs).map(l => [l.date, l]));
+  const isMonth1 = Number(phaseId) === 1;
 
   const hasWorkout = (date, templates) =>
     activeWorkouts.some(w => w.date === date && templates.includes(w.template));
 
-  const monDone = hasWorkout(mon, ['full_body_a']);
-  const tueDone = hasWorkout(tue, ['mobility']) || Boolean(logByDate.get(tue)?.morningMobilityDone);
-  const wedDone = hasWorkout(wed, ['full_body_b']);
-  const thuDone = hasWorkout(thu, ['mobility']) || Boolean(logByDate.get(thu)?.morningMobilityDone);
-  const friDone = hasWorkout(fri, ['full_body_c']);
+  const monDone = isMonth1
+    ? hasWorkout(mon, ['full_body_a'])
+    : hasWorkout(mon, ['push_a', 'full_body_a']);
+  const tueDone = isMonth1
+    ? (hasWorkout(tue, ['mobility']) || Boolean(logByDate.get(tue)?.morningMobilityDone))
+    : hasWorkout(tue, ['pull_a']);
+  const wedDone = isMonth1
+    ? hasWorkout(wed, ['full_body_b'])
+    : hasWorkout(wed, ['legs_abs', 'full_body_b']);
+  const thuDone = isMonth1
+    ? (hasWorkout(thu, ['mobility']) || Boolean(logByDate.get(thu)?.morningMobilityDone))
+    : hasWorkout(thu, ['push_b']);
+  const friDone = isMonth1
+    ? hasWorkout(fri, ['full_body_c'])
+    : hasWorkout(fri, ['pull_b', 'full_body_c']);
   const satDone = hasWorkout(sat, ['cardio']);
 
   const walksCompleted = dates.filter(d => Boolean(logByDate.get(d)?.eveningWalkDone)).length;
@@ -413,17 +425,17 @@ export function computeWeeklyChecklist(weekAnchorISO, { workouts = [], dailyLogs
   const sleepDone = sleepDaysMet >= 5;
 
   const statusMap = {
-    mon_a: monDone,
-    tue_mob: tueDone,
-    wed_b: wedDone,
-    thu_mob: thuDone,
-    fri_c: friDone,
+    mon: monDone,
+    tue: tueDone,
+    wed: wedDone,
+    thu: thuDone,
+    fri: friDone,
     sat_cardio: satDone,
     evening_walks: eveningWalksDone,
     recovery_sleep: sleepDone
   };
 
-  const items = WEEKLY_CHECKLIST_ITEMS.map(item => {
+  const items = getWeeklyChecklistForPhase(phaseId).map(item => {
     let meta = '';
     if (item.id === 'evening_walks') meta = `${walksCompleted}/7 days`;
     if (item.id === 'recovery_sleep') meta = `${sleepDaysMet}/7 nights`;
@@ -442,6 +454,7 @@ export function computeWeeklyChecklist(weekAnchorISO, { workouts = [], dailyLogs
     completedCount: items.filter(i => i.done).length,
     totalCount: items.length,
     strengthCount,
+    strengthTarget: isMonth1 ? 3 : 5,
     walksCompleted,
     sleepDaysMet,
     cardioDone: satDone

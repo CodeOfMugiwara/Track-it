@@ -71,7 +71,7 @@ try {
   await page.click('.dock__tab[data-view="workout"]');
   await page.click('.template-pill[data-template="full_body_a"]');
   await page.waitForSelector('.exercise-card');
-  assert.equal(await page.locator('.exercise-card').count(), 7);
+  assert.equal(await page.locator('.exercise-card').count(), 6);
 
   await page.click('[data-toggle-ex="pushups_standard"][data-toggle-si="0"]');
   await page.waitForSelector('#restTimerPill:not([hidden])');

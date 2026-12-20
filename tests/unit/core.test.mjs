@@ -55,12 +55,21 @@ test('weekly checklist, streak, chart, and personal records derive accurately', 
     { id: 'c2', date: '2026-12-20', milestoneDay: null, maxPushups: 16, maxPlankSec: 50, weightKg: 69.2, runDurationMin: 10 }
   ];
 
-  const cl = computeWeeklyChecklist('2026-12-20', { workouts, dailyLogs });
+  const cl = computeWeeklyChecklist('2026-12-20', { workouts, dailyLogs, phaseId: 1 });
   assert.equal(cl.strengthCount, 2);
+  assert.equal(cl.strengthTarget, 3);
   assert.equal(cl.cardioDone, true);
   assert.equal(cl.walksCompleted, 3);
-  assert.equal(cl.items.find(i => i.id === 'mon_a').done, true);
-  assert.equal(cl.items.find(i => i.id === 'tue_mob').done, true);
+  assert.equal(cl.items.find(i => i.id === 'mon').done, true);
+  assert.equal(cl.items.find(i => i.id === 'tue').done, true);
+
+  const cl2 = computeWeeklyChecklist('2026-12-20', {
+    workouts: [{ id: 'p1', template: 'push_a', date: '2026-12-14', status: 'completed', durationSec: 2700, sets: [] }],
+    dailyLogs,
+    phaseId: 2
+  });
+  assert.equal(cl2.strengthTarget, 5);
+  assert.equal(cl2.items.find(i => i.id === 'mon').done, true);
 
   assert.equal(computeActivityStreak('2026-12-16', { workouts, dailyLogs }), 3);
 
