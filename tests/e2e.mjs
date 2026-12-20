@@ -78,6 +78,10 @@ try {
   await page.screenshot({ path: path.join(shotDir, 'mobile-workout.png'), fullPage: false });
   await page.click('#restSkipBtn');
   await page.click('#saveWorkoutBtn');
+  // Celebration summary sheet opens after saving workout
+  await page.waitForSelector('#summarySheet[open]');
+  await page.screenshot({ path: path.join(shotDir, 'mobile-summary.png'), fullPage: false });
+  await page.click('#summaryDoneBtn');
   await page.waitForSelector('#view-today:not([hidden])');
   assert.equal(await page.textContent('#weekStrengthVal'), '1/3');
 

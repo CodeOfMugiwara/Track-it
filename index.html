@@ -117,6 +117,9 @@
     <symbol id="i-x" viewBox="0 0 24 24">
       <path d="M6 6l12 12M18 6 6 18"/>
     </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24">
+      <path d="m9 5.5 6.5 6.5L9 18.5"/>
+    </symbol>
     <symbol id="i-chevron-down" viewBox="0 0 24 24">
       <path d="m6 9.5 6 6 6-6"/>
     </symbol>
@@ -287,9 +290,11 @@
           </div>
         </div>
 
+        <div class="week-dots" id="heroWeekDots" aria-label="This week completion"></div>
+
         <div class="hero-today">
           <div class="hero-today__copy">
-            <span class="micro-label micro-label--light">TODAY'S FOCUS</span>
+            <span class="micro-label micro-label--light" id="heroFocusLabel">TODAY'S FOCUS</span>
             <strong id="heroWorkoutTitle">Full Body A</strong>
             <span id="heroWorkoutMeta">45 min · plus 20–30 min evening walk</span>
           </div>
@@ -299,6 +304,21 @@
           </button>
         </div>
       </article>
+
+      <!-- Dismissible Day 1 Baseline Starter Card (shown until Day 1 check-in is logged) -->
+      <section class="card starter-card" id="baselineStarterCard" hidden>
+        <div class="starter-card__copy">
+          <p class="micro-label">Day 1 starter</p>
+          <strong>Record your baseline test</strong>
+          <p class="muted">Log your starting push-ups &amp; plank so Track-IT can show your 90-day deltas.</p>
+        </div>
+        <div class="starter-card__actions">
+          <button type="button" class="btn btn--primary btn--sm" id="starterLogBtn">Log Day 1</button>
+          <button type="button" class="icon-btn icon-btn--sm" id="starterDismissBtn" aria-label="Dismiss starter card">
+            <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+          </button>
+        </div>
+      </section>
 
       <!-- Clean 2-pill Daily Actions directly beneath Hero (never wraps awkwardly) -->
       <section class="quick-strip" aria-label="Today's quick check-ins">
@@ -411,7 +431,17 @@
         <h1 id="workoutHeading">Workout</h1>
       </div>
 
-      <div class="template-strip" role="tablist" aria-label="Workout templates" id="templateStrip"></div>
+      <div class="template-strip-wrap">
+        <div class="template-strip" role="tablist" aria-label="Workout templates" id="templateStrip"></div>
+      </div>
+
+      <div class="banner draft-banner" id="draftResumeBanner" hidden role="status">
+        <div class="banner__copy">
+          <strong>Unsaved draft restored</strong>
+          <span id="draftResumeMeta">Your in-progress sets are safe.</span>
+        </div>
+        <button type="button" class="btn btn--soft btn--sm" id="draftDiscardBtn">Discard</button>
+      </div>
 
       <article class="card session-meta-card" id="sessionMetaCard">
         <div class="session-meta__top">
@@ -581,6 +611,21 @@
         <section class="card">
           <div class="card__head">
             <div>
+              <p class="micro-label">Effort guide</p>
+              <h2>What is RIR?</h2>
+            </div>
+          </div>
+          <p class="muted" style="margin-bottom: 10px;">Reps in Reserve = how many more clean reps you could have done.</p>
+          <div class="rir-strip">
+            <div class="rir-chip"><strong>RIR 2</strong><span>2 clean left</span></div>
+            <div class="rir-chip"><strong>RIR 1</strong><span>1 clean left</span></div>
+            <div class="rir-chip rir-chip--final"><strong>Final set</strong><span>Near failure</span></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card__head">
+            <div>
               <p class="micro-label">Equipment needed</p>
               <h2>Home setup</h2>
             </div>
@@ -702,6 +747,25 @@
             <button type="button" role="tab" data-metric="waistCm" aria-selected="false" class="segmented__btn">Waist</button>
           </div>
           <div class="sparkline-wrap" id="trendSparkline"></div>
+        </section>
+
+        <section class="card heatmap-card">
+          <div class="card__head">
+            <div>
+              <p class="micro-label">90-day consistency</p>
+              <h2>Activity heatmap</h2>
+            </div>
+            <span class="count-pill" id="heatmapActivePill">0/90 active</span>
+          </div>
+          <div class="heatmap-grid" id="consistencyHeatmap" role="img" aria-label="90-day activity consistency grid"></div>
+          <div class="heatmap-legend" aria-hidden="true">
+            <span>Less</span>
+            <i class="hm-cell hm-0"></i>
+            <i class="hm-cell hm-1"></i>
+            <i class="hm-cell hm-2"></i>
+            <i class="hm-cell hm-3"></i>
+            <span>More</span>
+          </div>
         </section>
 
         <div id="checkinsList" class="ledger"></div>
@@ -1046,6 +1110,39 @@
     <div class="sheet__body">
       <p class="muted" id="actionSheetMessage" hidden></p>
       <div class="action-list" id="actionSheetList"></div>
+    </div>
+  </dialog>
+
+  <!-- SHEET: Finish Workout Celebration Summary -->
+  <dialog class="sheet sheet--compact" id="summarySheet" aria-labelledby="summaryTitle">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <header class="sheet__head">
+      <h2 id="summaryTitle">Workout complete!</h2>
+      <button type="button" class="icon-btn" data-close-dialog="summarySheet" aria-label="Close">
+        <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="sheet__body summary-sheet-body">
+      <div class="summary-trophy" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="icon icon--lg"><use href="#i-trophy"/></svg>
+      </div>
+      <h3 id="summaryWorkoutName">Full Body A</h3>
+      <p class="muted" id="summarySubtitle">Logged and saved offline.</p>
+      <div class="summary-stats">
+        <div class="summary-stat">
+          <span class="micro-label">Sets</span>
+          <strong id="summarySetsVal">0</strong>
+        </div>
+        <div class="summary-stat">
+          <span class="micro-label">Time</span>
+          <strong id="summaryTimeVal">0m</strong>
+        </div>
+        <div class="summary-stat">
+          <span class="micro-label">Streak</span>
+          <strong id="summaryStreakVal">1d</strong>
+        </div>
+      </div>
+      <button type="button" class="btn btn--primary btn--block" id="summaryDoneBtn">Back to Today</button>
     </div>
   </dialog>
 

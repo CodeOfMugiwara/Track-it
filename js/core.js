@@ -673,6 +673,62 @@ export function getLastExercisePerformance(workouts = [], exerciseId) {
   return null;
 }
 
+/**
+ * Compute a 90-day consistency heatmap starting from program `startDate`.
+ * Intensity: 0=inactive, 1=walk/sleep only, 2=mobility/cardio, 3=strength (or multi).
+ */
+export function computeConsistencyHeatmap(startDate, todayISO = toISODate(), { workouts = [], dailyLogs = [] } = {}) {
+  const start = isISODate(startDate) ? startDate : todayISO;
+  const activeWorkouts = getActiveWorkouts(workouts);
+  const logByDate = new Map(getActiveDailyLogs(dailyLogs).map(l => [l.date, l]));
+
+  return Array.from({ length: 90 }, (_, idx) => {
+    const date = addDays(start, idx);
+    const dayWorkouts = activeWorkouts.filter(w => w.date === date);
+    const log = logByDate.get(date);
+    const hasStrength = dayWorkouts.some(w => WORKOUT_TEMPLATES[w.template]?.isStrength);
+    const hasOtherWorkout = dayWorkouts.some(w => !WORKOUT_TEMPLATES[w.template]?.isStrength);
+    const hasWalk = Boolean(log?.eveningWalkDone);
+    const hasSleep = Boolean(log?.sleepTargetMet);
+
+    let level = 0;
+    if (hasStrength) level = 3;
+    else if (hasOtherWorkout || (hasWalk && hasSleep)) level = 2;
+    else if (hasWalk || hasSleep || log?.morningMobilityDone) level = 1;
+
+    return {
+      dayNumber: idx + 1,
+      date,
+      level,
+      isToday: date === todayISO,
+      isFuture: date > todayISO
+    };
+  });
+}
+
+/**
+ * Compute signed deltas comparing each check-in to the immediately preceding one
+ * (input can be any order; returns Map of checkin.id -> delta object).
+ */
+export function computeCheckinDeltas(checkins = []) {
+  const sorted = [...getActiveCheckins(checkins)].sort((a, b) => (a.date + a.createdAt).localeCompare(b.date + b.createdAt));
+  const map = new Map();
+  let prev = null;
+  for (const c of sorted) {
+    const d = {};
+    if (prev) {
+      for (const k of ['maxPushups', 'maxPlankSec', 'weightKg', 'waistCm', 'runDurationMin']) {
+        if (typeof c[k] === 'number' && typeof prev[k] === 'number') {
+          d[k] = Math.round((c[k] - prev[k]) * 10) / 10;
+        }
+      }
+    }
+    map.set(c.id, d);
+    prev = c;
+  }
+  return map;
+}
+
 export function generateId() {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();

@@ -5,6 +5,8 @@ import {
   addDays,
   computeActivityChart,
   computeActivityStreak,
+  computeCheckinDeltas,
+  computeConsistencyHeatmap,
   computePersonalRecords,
   computeProgramStatus,
   computeWeeklyChecklist,
@@ -99,4 +101,24 @@ test('getLastExercisePerformance returns latest completed set for progressive ov
   assert.equal(last.reps, 12);
   assert.equal(last.loadKg, 5);
   assert.equal(getLastExercisePerformance(workouts, 'unknown_ex'), null);
+});
+
+test('heatmap builds 90 days with intensity levels and check-in deltas compute signed diffs', () => {
+  const hm = computeConsistencyHeatmap('2026-12-01', '2026-12-03', {
+    workouts: [{ id: 'w1', template: 'full_body_a', date: '2026-12-01', status: 'completed' }],
+    dailyLogs: [{ id: 'd1', date: '2026-12-02', eveningWalkDone: true, sleepTargetMet: false }]
+  });
+  assert.equal(hm.length, 90);
+  assert.equal(hm[0].level, 3);
+  assert.equal(hm[1].level, 1);
+  assert.equal(hm[2].isToday, true);
+  assert.equal(hm[3].isFuture, true);
+
+  const deltas = computeCheckinDeltas([
+    { id: 'c1', date: '2026-12-01', createdAt: '2026-12-01T07:00:00Z', maxPushups: 10, maxPlankSec: 30, weightKg: 70.0 },
+    { id: 'c2', date: '2026-12-30', createdAt: '2026-12-30T07:00:00Z', maxPushups: 15, maxPlankSec: 45, weightKg: 69.2 }
+  ]);
+  assert.equal(deltas.get('c2').maxPushups, 5);
+  assert.equal(deltas.get('c2').maxPlankSec, 15);
+  assert.equal(deltas.get('c2').weightKg, -0.8);
 });

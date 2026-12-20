@@ -27,6 +27,8 @@ import {
   SYNC_STATUS,
   computeActivityChart,
   computeActivityStreak,
+  computeCheckinDeltas,
+  computeConsistencyHeatmap,
   computePersonalRecords,
   computeProgramStatus,
   computeWeeklyChecklist,
@@ -101,6 +103,16 @@ const state = {
   draftSets: {}, // exerciseId -> [{ setNumber, reps, seconds, loadKg, rir, completed }]
   draftNotes: '',
   editingWorkoutId: null,
+  draftRestored: false,
+  expandedCompleted: new Set(),
+  openTips: new Set(),
+  starterDismissed: false,
+
+  // Hold timer for isometric exercises (plank, wall sit, hollow body hold)
+  holdExId: null,
+  holdSetIdx: null,
+  holdSecLeft: 0,
+  holdIntervalId: null,
 
   // Timers
   sessionSec: 0,
@@ -145,6 +157,110 @@ function escapeHTML(str) {
 // ---------------------------------------------------------------------------
 // Audio / Haptic Nudge (Rest & Cardio Timers)
 // ---------------------------------------------------------------------------
+
+const DRAFT_STORAGE_KEY = 'trackit.activeDraft.v1';
+
+function haptic(ms = 12) {
+  try { navigator?.vibrate?.(ms); } catch { /* ignore */ }
+}
+
+function persistActiveDraft() {
+  if (state.editingWorkoutId) return;
+  try {
+    const hasProgress = Object.values(state.draftSets).flat().some(s => s.completed)
+      || Object.values(state.draftWarmupChecks).some(Boolean)
+      || Boolean(state.draftNotes.trim())
+      || state.sessionSec > 0;
+    if (!hasProgress) {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+      activeTemplate: state.activeTemplate,
+      draftDate: state.draftDate,
+      draftDeload: state.draftDeload,
+      draftWarmupChecks: state.draftWarmupChecks,
+      draftCooldownChecks: state.draftCooldownChecks,
+      draftSets: state.draftSets,
+      draftNotes: state.draftNotes,
+      sessionSec: state.sessionSec,
+      savedAt: new Date().toISOString()
+    }));
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+function restoreActiveDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d?.activeTemplate || !WORKOUT_TEMPLATES[d.activeTemplate] || !d.draftSets) return false;
+    state.activeTemplate = d.activeTemplate;
+    state.draftDate = d.draftDate || toISODate();
+    state.draftDeload = Boolean(d.draftDeload);
+    state.draftWarmupChecks = d.draftWarmupChecks || {};
+    state.draftCooldownChecks = d.draftCooldownChecks || {};
+    state.draftSets = d.draftSets;
+    state.draftNotes = d.draftNotes || '';
+    state.sessionSec = Number(d.sessionSec) || 0;
+    state.draftRestored = true;
+    $('sessionTimerDisplay').textContent = formatDuration(state.sessionSec);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearActiveDraft() {
+  state.draftRestored = false;
+  try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* ignore */ }
+}
+
+function stopHoldTimer() {
+  clearInterval(state.holdIntervalId);
+  state.holdIntervalId = null;
+  state.holdExId = null;
+  state.holdSetIdx = null;
+  state.holdSecLeft = 0;
+}
+
+function startHoldTimer(exId, si, seconds) {
+  if (state.holdExId === exId && state.holdSetIdx === si && state.holdIntervalId) {
+    stopHoldTimer();
+    renderWorkoutView();
+    return;
+  }
+  stopHoldTimer();
+  const dur = Math.max(5, Math.round(Number(seconds) || 30));
+  state.holdExId = exId;
+  state.holdSetIdx = si;
+  state.holdSecLeft = dur;
+  if (!state.sessionRunning && !state.editingWorkoutId) toggleSessionTimer();
+  renderWorkoutView();
+
+  state.holdIntervalId = setInterval(() => {
+    state.holdSecLeft -= 1;
+    if (state.holdSecLeft <= 0) {
+      const doneEx = state.holdExId;
+      const doneSi = state.holdSetIdx;
+      stopHoldTimer();
+      playTimerBeep();
+      const row = state.draftSets[doneEx]?.[doneSi];
+      if (row) {
+        row.completed = true;
+        persistActiveDraft();
+        startRestTimer(60);
+      }
+      showToast('Hold complete! Nice control.');
+      renderWorkoutView();
+      return;
+    }
+    const btn = document.querySelector(`[data-hold-ex="${state.holdExId}"][data-hold-si="${state.holdSetIdx}"]`);
+    if (btn) btn.textContent = `Stop · ${formatDuration(state.holdSecLeft)}`;
+  }, 1000);
+}
 
 function playTimerBeep() {
   try {
@@ -451,6 +567,7 @@ function handleLaunchParams() {
 // ---------------------------------------------------------------------------
 
 function seedDefaultDraftIfEmpty() {
+  if (restoreActiveDraft()) return;
   const prog = computeProgramStatus(state.settings, toISODate());
   const recommended = prog.todaySchedule.morningTemplate || 'full_body_a';
   if (!state.editingWorkoutId && Object.keys(state.draftSets).length === 0) {
@@ -760,13 +877,43 @@ function renderTodayView() {
   $('heroPercentLabel').textContent = `${prog.percent}% complete`;
 
   const tpl = WORKOUT_TEMPLATES[prog.todaySchedule.morningTemplate];
-  $('heroWorkoutTitle').textContent = prog.todaySchedule.morningTemplate === 'cardio'
-    ? prog.cardioPlan.activity
-    : tpl.shortLabel;
-  $('heroWorkoutMeta').textContent = prog.todaySchedule.evening
-    ? `${tpl.durationMin ? `${tpl.durationMin} min · ` : ''}Evening: ${prog.todaySchedule.evening}`
-    : prog.todaySchedule.morning;
-  $('heroStartBtnLabel').textContent = todayWorkoutDone ? 'View' : 'Start';
+  const isRestDay = tpl.id === 'rest';
+  const nextSchedule = getScheduleForPhase(prog.phase.id).find(r => r.dayOfWeek === ((dayOfWeekOf(today) + 1) % 7));
+  const nextTpl = nextSchedule ? WORKOUT_TEMPLATES[nextSchedule.morningTemplate] : null;
+
+  $('heroFocusLabel').textContent = isRestDay ? 'REST DAY · UP NEXT' : "TODAY'S FOCUS";
+  $('heroWorkoutTitle').textContent = isRestDay && nextTpl
+    ? `${nextSchedule.day}: ${nextTpl.shortLabel}`
+    : (prog.todaySchedule.morningTemplate === 'cardio' ? prog.cardioPlan.activity : tpl.shortLabel);
+  $('heroWorkoutMeta').textContent = isRestDay
+    ? 'Recover today · optional easy walk'
+    : (prog.todaySchedule.evening
+      ? `${tpl.durationMin ? `${tpl.durationMin} min · ` : ''}Evening: ${prog.todaySchedule.evening}`
+      : prog.todaySchedule.morning);
+  $('heroStartBtnLabel').textContent = isRestDay
+    ? `Preview ${nextSchedule?.day || ''}`.trim()
+    : (todayWorkoutDone ? 'View' : 'Start');
+
+  // 7-day Week Dot Strip inside Hero
+  const dotLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const activeLogDates = new Set(getActiveDailyLogs(state.dailyLogs).filter(l => l.eveningWalkDone || l.sleepTargetMet || l.morningMobilityDone).map(l => l.date));
+  const activeWorkoutDates = new Set(activeWorkouts.map(w => w.date));
+  $('heroWeekDots').innerHTML = checklist.dates.map((d, i) => {
+    const done = activeWorkoutDates.has(d) || activeLogDates.has(d);
+    const isToday = d === today;
+    return `
+      <div class="week-dot${done ? ' is-done' : ''}${isToday ? ' is-today' : ''}">
+        <span class="week-dot__circle" aria-hidden="true">
+          ${done ? '<svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-check"/></svg>' : ''}
+        </span>
+        <span>${dotLabels[i]}</span>
+      </div>
+    `;
+  }).join('');
+
+  // Day 1 baseline starter prompt (hidden once a baseline/checkin exists or dismissed)
+  const hasAnyCheckin = getActiveCheckins(state.checkins).length > 0;
+  $('baselineStarterCard').hidden = hasAnyCheckin || state.starterDismissed;
 
   // 3-cell summary
   $('weekStrengthVal').textContent = `${checklist.strengthCount}/${checklist.strengthTarget}`;
@@ -797,6 +944,7 @@ function renderTodayView() {
         </span>
         <span class="checklist__label">${escapeHTML(item.label)}</span>
         ${item.meta ? `<span class="checklist__meta">${escapeHTML(item.meta)}</span>` : ''}
+        ${!item.done ? '<svg viewBox="0 0 24 24" class="icon icon--xs checklist__chev" aria-hidden="true"><use href="#i-chevron"/></svg>' : ''}
       </button>
     </li>
   `).join('');
@@ -855,7 +1003,9 @@ function renderWorkoutView() {
   const prog = computeProgramStatus(state.settings, state.draftDate || toISODate());
   const tpl = WORKOUT_TEMPLATES[state.activeTemplate] || WORKOUT_TEMPLATES.full_body_a;
 
-  // Template selector strip (auto-shows Month 1 3-day or Month 2–3 5-day split)
+  // Template selector strip (auto-shows Month 1 3-day or Month 2–3 5-day split + Today dot)
+  const todayProg = computeProgramStatus(state.settings, toISODate());
+  const todayRecommended = todayProg.todaySchedule.morningTemplate;
   const phaseTemplates = getTemplatesForPhase(prog.phase.id);
   const stripList = phaseTemplates.includes(state.activeTemplate)
     ? phaseTemplates
@@ -863,8 +1013,11 @@ function renderWorkoutView() {
   const strip = $('templateStrip');
   strip.innerHTML = stripList.map(id => {
     const t = WORKOUT_TEMPLATES[id];
-    return `<button type="button" role="tab" aria-selected="${id === state.activeTemplate}" class="template-pill${id === state.activeTemplate ? ' is-active' : ''}" data-template="${id}">${escapeHTML(t.shortLabel)}</button>`;
+    const isTodayRec = id === todayRecommended;
+    return `<button type="button" role="tab" aria-selected="${id === state.activeTemplate}" class="template-pill${id === state.activeTemplate ? ' is-active' : ''}" data-template="${id}">${isTodayRec ? '<span class="template-pill__dot" aria-label="Today"></span>' : ''}${escapeHTML(t.shortLabel)}</button>`;
   }).join('');
+
+  $('draftResumeBanner').hidden = !state.draftRestored;
 
   strip.querySelectorAll('[data-template]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -972,15 +1125,44 @@ function renderWorkoutView() {
   $('sessionSetsPctLabel').textContent = `${setsPct}%`;
   $('sessionSetsFill').style.width = `${setsPct}%`;
 
+  const firstIncompleteIdx = exercises.findIndex(ex =>
+    (state.draftSets[ex.id] || []).some(s => !s.completed)
+  );
+
   exListEl.innerHTML = exercises.map((ex, i) => {
     const sets = state.draftSets[ex.id] || [];
+    const doneCount = sets.filter(s => s.completed).length;
+    const allDone = sets.length > 0 && doneCount === sets.length;
+    const isCollapsed = allDone && !state.expandedCompleted.has(ex.id);
+    const isNext = i === firstIncompleteIdx;
+    const isTipOpen = state.openTips.has(ex.id);
     const metricLabel = ex.kind === 'seconds' ? 'Sec' : (ex.perSide ? 'Reps/side' : 'Reps');
     const last = getLastExercisePerformance(state.workouts, ex.id);
     const lastLabel = last
       ? `Last: ${last.setsCount}×${ex.kind === 'seconds' ? `${last.seconds ?? 0}s` : `${last.reps ?? 0}`}${last.loadKg ? ` · ${last.loadKg} kg` : ''} (${formatShortDate(last.date)})`
       : '';
+
+    if (isCollapsed) {
+      return `
+        <article class="card exercise-card exercise-card--collapsed">
+          <button type="button" class="exercise-collapse-btn" data-expand-ex="${ex.id}">
+            <span class="exercise-collapse-btn__check" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="icon icon--xs"><use href="#i-check"/></svg>
+            </span>
+            <span class="exercise-collapse-btn__body">
+              <strong>${escapeHTML(ex.name)}</strong>
+              <span>${doneCount}/${sets.length} sets done · Tap to edit</span>
+            </span>
+            <svg viewBox="0 0 24 24" class="icon icon--xs checklist__chev" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+          </button>
+        </article>
+      `;
+    }
+
+    const shortCue = `${ex.restSec ? `Rest ${ex.restSec}s` : ''}${lastLabel ? ` · ${lastLabel}` : ''}`.replace(/^ · /, '');
+
     return `
-      <article class="card exercise-card">
+      <article class="card exercise-card${isNext ? ' is-next' : ''}">
         <div class="exercise-card__head">
           <div class="exercise-card__title-wrap">
             <span class="exercise-num">${i + 1}</span>
@@ -991,46 +1173,116 @@ function renderWorkoutView() {
           </div>
           <span class="exercise-target">${escapeHTML(ex.targetLabel)}</span>
         </div>
-        ${lastLabel ? `<span class="exercise-last">${escapeHTML(lastLabel)}</span>` : ''}
-        ${ex.note ? `<p class="exercise-note">${escapeHTML(ex.note)}${ex.restSec ? ` · Rest ${ex.restSec}s` : ''}</p>` : ''}
+        <div class="exercise-cue-row">
+          <span class="exercise-cue-short">${escapeHTML(shortCue || ex.muscles)}</span>
+          ${ex.note ? `<button type="button" class="cue-toggle" data-tip-ex="${ex.id}">${isTipOpen ? 'Hide tip' : 'Form tip'}</button>` : ''}
+        </div>
+        ${isTipOpen && ex.note ? `<p class="exercise-note">${escapeHTML(ex.note)}</p>` : ''}
         <div class="set-rows">
-          ${sets.map((s, si) => `
-            <div class="set-row${ex.usesLoad ? '' : ' set-row--noload'}${s.completed ? ' is-done' : ''}">
-              <span class="set-row__idx">S${si + 1}</span>
-              <label class="set-input-wrap">
-                <span>${metricLabel}</span>
-                <input type="number" class="set-input" min="0" max="3600" inputmode="numeric"
-                  data-ex="${ex.id}" data-si="${si}" data-field="${ex.kind === 'seconds' ? 'seconds' : 'reps'}"
-                  value="${ex.kind === 'seconds' ? (s.seconds ?? '') : (s.reps ?? '')}">
-              </label>
-              ${ex.usesLoad ? `
+          ${sets.map((s, si) => {
+            const isFinalSet = tpl.isStrength && sets.length > 1 && si === sets.length - 1;
+            const isHolding = state.holdExId === ex.id && state.holdSetIdx === si && Boolean(state.holdIntervalId);
+            const holdTarget = Number(s.seconds) || ex.minTarget || 30;
+            const metricField = ex.kind === 'seconds' ? 'seconds' : 'reps';
+            const metricVal = ex.kind === 'seconds' ? (s.seconds ?? '') : (s.reps ?? '');
+            const metricStep = ex.kind === 'seconds' ? 5 : 1;
+            return `
+            <div class="set-card-row">
+              <div class="set-row${ex.usesLoad ? '' : ' set-row--noload'}${s.completed ? ' is-done' : ''}">
+                <span class="set-row__idx">S${si + 1}</span>
+                <div class="set-input-wrap">
+                  <span>${metricLabel}</span>
+                  <div class="stepper-wrap">
+                    <button type="button" class="stepper-btn" aria-label="Decrease ${metricLabel}" data-step-ex="${ex.id}" data-step-si="${si}" data-step-field="${metricField}" data-step-delta="-${metricStep}">−</button>
+                    <input type="number" class="set-input" min="0" max="3600" inputmode="numeric"
+                      aria-label="Set ${si + 1} ${metricLabel}"
+                      data-ex="${ex.id}" data-si="${si}" data-field="${metricField}"
+                      value="${metricVal}">
+                    <button type="button" class="stepper-btn" aria-label="Increase ${metricLabel}" data-step-ex="${ex.id}" data-step-si="${si}" data-step-field="${metricField}" data-step-delta="${metricStep}">+</button>
+                  </div>
+                </div>
+                ${ex.usesLoad ? `
+                  <div class="set-input-wrap">
+                    <span>Load kg</span>
+                    <div class="stepper-wrap">
+                      <button type="button" class="stepper-btn" aria-label="Decrease load" data-step-ex="${ex.id}" data-step-si="${si}" data-step-field="loadKg" data-step-delta="-1">−</button>
+                      <input type="number" class="set-input" min="0" max="100" step="0.5" inputmode="decimal"
+                        aria-label="Set ${si + 1} load kg"
+                        data-ex="${ex.id}" data-si="${si}" data-field="loadKg"
+                        value="${s.loadKg ?? ''}">
+                      <button type="button" class="stepper-btn" aria-label="Increase load" data-step-ex="${ex.id}" data-step-si="${si}" data-step-field="loadKg" data-step-delta="1">+</button>
+                    </div>
+                  </div>` : ''}
                 <label class="set-input-wrap">
-                  <span>Load kg</span>
-                  <input type="number" class="set-input" min="0" max="100" step="0.5" inputmode="decimal"
-                    data-ex="${ex.id}" data-si="${si}" data-field="loadKg"
-                    value="${s.loadKg ?? ''}">
-                </label>` : ''}
-              <label class="set-input-wrap">
-                <span>RIR</span>
-                <input type="number" class="set-input" min="0" max="10" inputmode="numeric"
-                  data-ex="${ex.id}" data-si="${si}" data-field="rir"
-                  value="${s.rir ?? ''}">
-              </label>
-              <button type="button" class="set-check" aria-label="Mark set ${si + 1} ${s.completed ? 'incomplete' : 'complete'}"
-                aria-pressed="${s.completed}" data-toggle-ex="${ex.id}" data-toggle-si="${si}" data-rest="${ex.restSec || state.settings.restSecondsDefault}">
-                <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-check"/></svg>
-              </button>
-            </div>
-          `).join('')}
+                  <span>RIR</span>
+                  <input type="number" class="set-input" min="0" max="10" inputmode="numeric"
+                    data-ex="${ex.id}" data-si="${si}" data-field="rir"
+                    value="${s.rir ?? ''}">
+                </label>
+                <button type="button" class="set-check" aria-label="Mark set ${si + 1} ${s.completed ? 'incomplete' : 'complete'}"
+                  aria-pressed="${s.completed}" data-toggle-ex="${ex.id}" data-toggle-si="${si}" data-rest="${ex.restSec || state.settings.restSecondsDefault}">
+                  <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-check"/></svg>
+                </button>
+              </div>
+              ${ex.kind === 'seconds' && !s.completed ? `
+                <button type="button" class="hold-timer-btn${isHolding ? ' is-running' : ''}" data-hold-ex="${ex.id}" data-hold-si="${si}" data-hold-sec="${holdTarget}">
+                  ${isHolding ? `Stop · ${formatDuration(state.holdSecLeft)}` : `Start ${holdTarget}s hold`}
+                </button>` : ''}
+              ${isFinalSet && !s.completed ? '<span class="final-set-badge">Final set · near failure</span>' : ''}
+            </div>`;
+          }).join('')}
         </div>
         ${tpl.isStrength ? `
           <div class="exercise-card__foot">
+            ${allDone ? `<button type="button" class="btn btn--soft btn--xs" data-collapse-ex="${ex.id}">Done</button>` : ''}
             ${sets.length > 1 ? `<button type="button" class="btn btn--soft btn--xs" data-remove-set="${ex.id}">− Set</button>` : ''}
             <button type="button" class="btn btn--soft btn--xs" data-add-set="${ex.id}">+ Add set</button>
           </div>` : ''}
       </article>
     `;
   }).join('');
+
+  exListEl.querySelectorAll('[data-expand-ex]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.expandedCompleted.add(btn.dataset.expandEx);
+      renderWorkoutView();
+    });
+  });
+
+  exListEl.querySelectorAll('[data-collapse-ex]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.expandedCompleted.delete(btn.dataset.collapseEx);
+      renderWorkoutView();
+    });
+  });
+
+  exListEl.querySelectorAll('[data-tip-ex]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.tipEx;
+      if (state.openTips.has(id)) state.openTips.delete(id);
+      else state.openTips.add(id);
+      renderWorkoutView();
+    });
+  });
+
+  exListEl.querySelectorAll('[data-hold-ex]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      startHoldTimer(btn.dataset.holdEx, Number(btn.dataset.holdSi), Number(btn.dataset.holdSec));
+    });
+  });
+
+  exListEl.querySelectorAll('[data-step-ex]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const { stepEx, stepSi, stepField, stepDelta } = btn.dataset;
+      const row = state.draftSets[stepEx]?.[Number(stepSi)];
+      if (!row) return;
+      const cur = Number(row[stepField]) || 0;
+      row[stepField] = Math.max(0, Math.round((cur + Number(stepDelta)) * 10) / 10);
+      haptic(10);
+      persistActiveDraft();
+      renderWorkoutView();
+    });
+  });
 
   exListEl.querySelectorAll('[data-add-set]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1039,6 +1291,7 @@ function renderWorkoutView() {
       const prev = list[list.length - 1] || { reps: 10, seconds: null, loadKg: null, rir: 2 };
       list.push({ ...prev, exerciseId: exId, setNumber: list.length + 1, completed: false });
       state.draftSets[exId] = list;
+      persistActiveDraft();
       renderWorkoutView();
     });
   });
@@ -1049,6 +1302,7 @@ function renderWorkoutView() {
       const list = state.draftSets[exId] || [];
       if (list.length > 1) {
         list.pop();
+        persistActiveDraft();
         renderWorkoutView();
       }
     });
@@ -1060,6 +1314,7 @@ function renderWorkoutView() {
       const row = state.draftSets[ex]?.[Number(si)];
       if (!row) return;
       row[field] = inp.value === '' ? null : Number(inp.value);
+      persistActiveDraft();
     });
   });
 
@@ -1069,10 +1324,14 @@ function renderWorkoutView() {
       const row = state.draftSets[toggleEx]?.[Number(toggleSi)];
       if (!row) return;
       row.completed = !row.completed;
+      haptic(16);
       if (row.completed) {
         if (!state.sessionRunning && !state.editingWorkoutId) toggleSessionTimer();
         startRestTimer(Number(rest));
+        const allNowDone = (state.draftSets[toggleEx] || []).every(s => s.completed);
+        if (allNowDone) state.expandedCompleted.delete(toggleEx);
       }
+      persistActiveDraft();
       renderWorkoutView();
     });
   });
@@ -1114,21 +1373,36 @@ async function handleSaveWorkout() {
   };
 
   try {
-    if (state.editingWorkoutId) {
+    const setsCompleted = flatSets.filter(s => s.completed).length;
+    const isEdit = Boolean(state.editingWorkoutId);
+    if (isEdit) {
       await repo.updateWorkout(state.editingWorkoutId, payload);
       showToast('Workout updated!');
     } else {
       await repo.createWorkout(payload);
-      showToast(`${tpl.shortLabel} saved! Great work.`);
     }
+    clearActiveDraft();
+    stopHoldTimer();
     stopRestTimer();
     stopCardioTimer();
     resetSessionTimer();
     state.editingWorkoutId = null;
+    state.expandedCompleted.clear();
     loadTemplateDraft(state.activeTemplate, { resetTimer: false });
     triggerSyncIfActive();
     await refreshAll();
-    showView('today');
+
+    if (isEdit) {
+      showView('today');
+    } else {
+      const streak = computeActivityStreak(toISODate(), { workouts: state.workouts, dailyLogs: state.dailyLogs });
+      $('summaryWorkoutName').textContent = tpl.shortLabel;
+      $('summarySubtitle').textContent = payload.isDeload ? 'Deload session saved offline.' : 'Awesome work — consistency builds strength!';
+      $('summarySetsVal').textContent = String(setsCompleted);
+      $('summaryTimeVal').textContent = formatMinutesLabel(Math.round(durationSec / 60));
+      $('summaryStreakVal').textContent = `${streak}d`;
+      openDialog($('summarySheet'));
+    }
   } catch (err) {
     showToast(err.message || 'Could not save workout');
   }
@@ -1171,17 +1445,24 @@ function renderPlanView() {
     </article>
   `;
 
-  // Weekly schedule matches active phase (3-day Month 1 vs 5-day Month 2–3)
+  // Weekly schedule matches active phase — every row launches its workout!
   const activeSchedule = getScheduleForPhase(prog.phase.id);
   $('weeklyScheduleList').innerHTML = activeSchedule.map(row => `
-    <div class="schedule-row${row.dayOfWeek === todayDow ? ' is-today' : ''}">
+    <button type="button" class="schedule-row-btn${row.dayOfWeek === todayDow ? ' is-today' : ''}" data-schedule-tpl="${row.morningTemplate}">
       <span class="schedule-row__day">${escapeHTML(row.day)}</span>
-      <div class="schedule-row__body">
+      <span class="schedule-row__body">
         <strong>${escapeHTML(row.morning)}</strong>
         <span>Evening: ${escapeHTML(row.evening)}</span>
-      </div>
-    </div>
+      </span>
+      <svg viewBox="0 0 24 24" class="icon icon--xs checklist__chev" aria-hidden="true"><use href="#i-chevron"/></svg>
+    </button>
   `).join('');
+  $('weeklyScheduleList').querySelectorAll('[data-schedule-tpl]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      loadTemplateDraft(btn.dataset.scheduleTpl, { resetTimer: false });
+      showView('workout');
+    });
+  });
 
   // Other phases collapsed neatly in accordions
   $('otherPhaseCards').innerHTML = PHASES.filter(p => p.id !== prog.phase.id).map(p => `
@@ -1335,7 +1616,8 @@ function renderProgressView() {
 
   const ledgerEl = $('historyLedger');
   if (!entries.length) {
-    ledgerEl.innerHTML = `<div class="card empty-state"><strong>No entries yet</strong>Complete your first workout or evening walk to see it logged here.</div>`;
+    ledgerEl.innerHTML = `<div class="card empty-state"><strong>No entries yet</strong>Complete your first workout or evening walk to see it logged here.<div style="margin-top: 12px;"><button type="button" class="btn btn--primary btn--sm" id="emptyStartWorkoutBtn">Start workout</button></div></div>`;
+    $('emptyStartWorkoutBtn')?.addEventListener('click', () => showView('workout'));
   } else {
     const groups = new Map();
     for (const e of entries) {
@@ -1412,9 +1694,22 @@ function renderProgressView() {
     $('trendCard').hidden = true;
   }
 
+  // 90-Day Consistency Heatmap
+  const heatmap = computeConsistencyHeatmap(state.settings.startDate, toISODate(), {
+    workouts: state.workouts,
+    dailyLogs: state.dailyLogs
+  });
+  const activeDaysCount = heatmap.filter(d => d.level > 0).length;
+  $('heatmapActivePill').textContent = `${activeDaysCount}/90 active`;
+  $('consistencyHeatmap').innerHTML = heatmap.map(d =>
+    `<span class="hm-cell hm-${d.level}${d.isToday ? ' is-today' : ''}${d.isFuture ? ' is-future' : ''}" title="Day ${d.dayNumber} (${formatShortDate(d.date)})"></span>`
+  ).join('');
+
+  const deltas = computeCheckinDeltas(checkins);
   const checkinsEl = $('checkinsList');
   if (!checkins.length) {
-    checkinsEl.innerHTML = `<div class="card empty-state"><strong>No check-ins logged yet</strong>Record your Day 1 push-ups, plank, weight, and waist to track real transformation.</div>`;
+    checkinsEl.innerHTML = `<div class="card empty-state"><strong>No check-ins logged yet</strong>Record your Day 1 push-ups, plank, weight, and waist to track real transformation.<div style="margin-top: 12px;"><button type="button" class="btn btn--primary btn--sm" id="emptyLogCheckinBtn">Log Day 1 baseline</button></div></div>`;
+    $('emptyLogCheckinBtn')?.addEventListener('click', () => openCheckinSheet(null, 1));
   } else {
     checkinsEl.innerHTML = `<div class="ledger-group__card">${checkins.map(c => {
       const bits = [
@@ -1424,6 +1719,13 @@ function renderProgressView() {
         c.waistCm !== null ? `${c.waistCm} cm waist` : '',
         c.runDurationMin !== null ? `${c.runDurationMin}m run` : ''
       ].filter(Boolean).join(' · ');
+      const d = deltas.get(c.id) || {};
+      const deltaChips = [
+        d.maxPushups !== undefined ? `<span class="delta-chip">${d.maxPushups >= 0 ? '+' : ''}${d.maxPushups} push-ups</span>` : '',
+        d.maxPlankSec !== undefined ? `<span class="delta-chip">${d.maxPlankSec >= 0 ? '+' : ''}${d.maxPlankSec}s plank</span>` : '',
+        d.weightKg !== undefined ? `<span class="delta-chip delta-chip--neutral">${d.weightKg >= 0 ? '+' : ''}${d.weightKg} kg</span>` : '',
+        d.waistCm !== undefined ? `<span class="delta-chip delta-chip--neutral">${d.waistCm >= 0 ? '+' : ''}${d.waistCm} cm</span>` : ''
+      ].filter(Boolean).join('');
       return `
         <div class="entry">
           <span class="entry__avatar entry__avatar--checkin" aria-hidden="true">
@@ -1432,6 +1734,7 @@ function renderProgressView() {
           <div class="entry__body">
             <p class="entry__title">${c.milestoneDay ? `Day ${c.milestoneDay} check-in` : formatShortDate(c.date)}</p>
             <p class="entry__meta">${escapeHTML(bits)}${c.formVideoRecorded ? ' · Video ✓' : ''}${c.photosRecorded ? ' · Photos ✓' : ''}</p>
+            ${deltaChips ? `<div class="delta-row">${deltaChips}</div>` : ''}
           </div>
           <button type="button" class="icon-btn icon-btn--sm" aria-label="Check-in options" data-checkin-id="${c.id}">
             <svg viewBox="0 0 24 24" class="icon icon--sm"><use href="#i-more"/></svg>
@@ -1484,6 +1787,14 @@ function openWorkoutActions(id) {
     title: WORKOUT_TEMPLATES[w.template]?.shortLabel || 'Workout',
     message: formatLongDate(w.date),
     actions: [
+      {
+        label: 'Repeat workout today',
+        onSelect: () => {
+          loadTemplateDraft(w.template, { resetTimer: true, forceDate: toISODate() });
+          showView('workout');
+          showToast('Loaded fresh session for today');
+        }
+      },
       {
         label: 'Edit workout',
         onSelect: () => {
@@ -1708,15 +2019,43 @@ function bindEvents() {
     }
   });
 
-  // Hero Start CTA
+  // Hero Start CTA (previews tomorrow's workout on Rest Day!)
   $('heroStartBtn').addEventListener('click', () => {
-    const prog = computeProgramStatus(state.settings, toISODate());
-    loadTemplateDraft(prog.todaySchedule.morningTemplate, { resetTimer: false });
+    const today = toISODate();
+    const prog = computeProgramStatus(state.settings, today);
+    let targetTpl = prog.todaySchedule.morningTemplate;
+    if (targetTpl === 'rest') {
+      const nextSchedule = getScheduleForPhase(prog.phase.id).find(r => r.dayOfWeek === ((dayOfWeekOf(today) + 1) % 7));
+      targetTpl = nextSchedule?.morningTemplate || 'full_body_a';
+    }
+    loadTemplateDraft(targetTpl, { resetTimer: false });
     showView('workout');
+  });
+
+  // Day 1 starter card
+  $('starterLogBtn').addEventListener('click', () => openCheckinSheet(null, 1));
+  $('starterDismissBtn').addEventListener('click', () => {
+    state.starterDismissed = true;
+    $('baselineStarterCard').hidden = true;
+  });
+
+  // Draft discard & summary done
+  $('draftDiscardBtn').addEventListener('click', () => {
+    clearActiveDraft();
+    stopHoldTimer();
+    const prog = computeProgramStatus(state.settings, toISODate());
+    loadTemplateDraft(prog.todaySchedule.morningTemplate, { resetTimer: true });
+    renderWorkoutView();
+    showToast('Draft discarded');
+  });
+  $('summaryDoneBtn').addEventListener('click', () => {
+    closeDialog($('summarySheet'));
+    showView('today');
   });
 
   // Quick walk / sleep toggles
   $('quickWalkBtn').addEventListener('click', async () => {
+    haptic(14);
     const today = toISODate();
     const existing = getActiveDailyLogs(state.dailyLogs).find(l => l.date === today);
     const nextDone = !existing?.eveningWalkDone;
@@ -1731,6 +2070,7 @@ function bindEvents() {
   });
 
   $('quickSleepBtn').addEventListener('click', async () => {
+    haptic(14);
     const today = toISODate();
     const existing = getActiveDailyLogs(state.dailyLogs).find(l => l.date === today);
     const nextDone = !existing?.sleepTargetMet;
@@ -1834,7 +2174,10 @@ function bindEvents() {
     ensureSetRowsForTemplate(state.activeTemplate, prog.phase.id, state.draftDeload, { trimExtra: true });
     renderWorkoutView();
   });
-  $('sessionNotesInput').addEventListener('input', e => { state.draftNotes = e.target.value; });
+  $('sessionNotesInput').addEventListener('input', e => {
+    state.draftNotes = e.target.value;
+    persistActiveDraft();
+  });
   $('saveWorkoutBtn').addEventListener('click', handleSaveWorkout);
 
   $('warmupToggleBtn').addEventListener('click', () => {
